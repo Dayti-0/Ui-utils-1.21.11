@@ -1,0 +1,17 @@
+# Gradle
+.gradle/
+build/
+gradle.properties.backup
+
+# Fichiers de build-all.bat et du jeu lancé par Gradle
+releases/
+run/
+
+# Éditeurs
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/
