@@ -1,88 +1,75 @@
 package com.ui_utils;
 
 import com.google.gson.Gson;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
 import com.ui_utils.gui.UpdateScreen;
+import com.ui_utils.util.Versions;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 
-import java.awt.*;
-import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.logging.Level;
+import java.time.Duration;
 
 import static com.ui_utils.MainClient.getModVersion;
 
 public class UpdateUtils {
+    private static final String LATEST_RELEASE_API = "https://api.github.com/repos/FrannnnDev/ui-utils-advanced/releases/latest";
+    private static final String LATEST_RELEASE_PAGE = "https://github.com/FrannnnDev/ui-utils-advanced/releases/latest";
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     public static boolean isOutdated;
     public static String version;
-    public static String mcVersion;
     public static boolean messageShown;
     public static final String currentVersion = getModVersion("ui-utils");
 
+    /**
+     * Looks for a new version in the background: the game never waits for the network.
+     */
     public static void checkForUpdates() {
-        ExecutorService executorService = Executors.newSingleThreadExecutor();
-        Callable<String> task = () -> {
-            HttpClient client = HttpClient.newHttpClient();
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://api.github.com/repos/FrannnnDev/ui-utils-advanced/releases/latest"))
-                    .header("Accept", "application/vnd.github.v3+json")
-                    .build();
+        HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(LATEST_RELEASE_API))
+                .timeout(TIMEOUT)
+                .header("Accept", "application/vnd.github.v3+json")
+                .build();
 
-            try {
-                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() == 200) {
-                    Gson gson = new Gson();
-                    GithubRelease release = gson.fromJson(response.body(), GithubRelease.class);
-                    mcVersion = release.getMcVersion();
-                    return release.getTagName();
-                } else {
-                    MainClient.LOGGER.error("Failed to fetch the latest version. Status code: " + response.statusCode());
+        client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenAccept(UpdateUtils::readResponse)
+                .exceptionally(e -> {
+                    MainClient.LOGGER.warn("Failed to check for updates: {}", e.toString());
                     return null;
-                }
-            } catch (IOException | InterruptedException e) {
-                MainClient.LOGGER.error("Failed to fetch the latest version: " + e);
-                return null;
-            }
-        };
+                });
+    }
 
-        Future<String> future = executorService.submit(task);
-        try {
-            String latestVersion = future.get();
-            MainClient.LOGGER.info("Latest version: " + latestVersion + " Current version: " + currentVersion);
-            version = latestVersion;
-            if (latestVersion != null && !latestVersion.equals(currentVersion)) {
+    private static void readResponse(HttpResponse<String> response) {
+        if (response.statusCode() != 200) {
+            MainClient.LOGGER.warn("Failed to check for updates. Status code: {}", response.statusCode());
+            return;
+        }
+        GithubRelease release = new Gson().fromJson(response.body(), GithubRelease.class);
+        String latestVersion = release == null ? null : release.getTagName();
+        MainClient.LOGGER.info("Latest version: {} Current version: {}", latestVersion, currentVersion);
+
+        if (Versions.isNewer(latestVersion, currentVersion)) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                version = latestVersion;
                 isOutdated = true;
-            }
-
-        } catch (Exception e) {
-            MainClient.LOGGER.error("Failed to check for updates: " + e);
-        } finally {
-            executorService.shutdown();
+                // The title screen may already be open: rebuild it to show the update button
+                if (mc.currentScreen instanceof TitleScreen screen) {
+                    screen.resize(mc, screen.width, screen.height);
+                }
+            });
         }
     }
 
     public static void downloadUpdate() {
         MainClient.LOGGER.info("Opening download link...");
-        String downloadUrl = "https://github.com/FrannnnDev/ui-utils-advanced/releases/latest";
-        try {
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(new URI(downloadUrl));
-            } else {
-                Runtime runtime = Runtime.getRuntime();
-                runtime.exec(new String[]{"xdg-open", downloadUrl});
-            }
-        } catch (IOException | URISyntaxException e) {
-            MainClient.LOGGER.info(e.getLocalizedMessage(), Level.SEVERE);
-        }
+        Util.getOperatingSystem().open(URI.create(LATEST_RELEASE_PAGE));
         MinecraftClient.getInstance().setScreen(new UpdateScreen(Text.empty()));
     }
 }

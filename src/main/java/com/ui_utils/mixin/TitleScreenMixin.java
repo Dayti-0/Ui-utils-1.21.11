@@ -1,9 +1,7 @@
 package com.ui_utils.mixin;
 
 import com.ui_utils.gui.CustomButtonWidget;
-import com.ui_utils.gui.UITheme;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.toast.SystemToast;
@@ -33,7 +31,7 @@ public class TitleScreenMixin extends Screen {
                 UpdateUtils.messageShown = true;
             }
 
-            this.addDrawableChild(CustomButtonWidget.createSmall(4, 4, 80, Text.of("Update v" + UpdateUtils.version), (button) -> UpdateUtils.downloadUpdate()));
+            this.addDrawableChild(CustomButtonWidget.createSmall(4, 4, 80, Text.of("Update " + UpdateUtils.version), (button) -> UpdateUtils.downloadUpdate()));
         }
     }
 }

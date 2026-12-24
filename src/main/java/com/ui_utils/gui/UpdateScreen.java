@@ -25,12 +25,17 @@ public class UpdateScreen extends Screen {
         }));
     }
 
+    // Drawn with the background: the buttons have to be on top of the panel
+    @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
+        UITheme.drawPanelWithAccent(context, this.width / 2 - 170, 60, 340, 100);
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         int centerX = this.width / 2;
-
-        UITheme.drawPanelWithAccent(context, centerX - 170, 60, 340, 100);
 
         String line1 = "To update UI-Utils:";
         String line2 = "1. Quit the game";

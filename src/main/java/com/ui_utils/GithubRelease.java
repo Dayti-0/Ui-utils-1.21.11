@@ -9,11 +9,4 @@ public class GithubRelease {
     public String getTagName() {
         return tagName;
     }
-
-    @SerializedName("name")
-    private String name;
-
-    public String getMcVersion() {
-        return name.substring(name.indexOf("(") + 1, name.indexOf(")"));
-    }
 }
