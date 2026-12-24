@@ -23,6 +23,10 @@ dependencies {
 	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	modImplementation(include("net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"))
+
+	testImplementation platform("org.junit:junit-bom:5.13.4")
+	testImplementation "org.junit.jupiter:junit-jupiter"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 
 processResources {
@@ -52,6 +56,60 @@ jar {
 
 loom {
 	accessWidenerPath = file("src/main/resources/ui_utils.accesswidener")
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events "failed"
+		exceptionFormat "full"
+	}
+}
+
+// Tests en jeu (src/gametest) : un vrai client démarre, crée un monde solo et vérifie les écrans.
+//   ./gradlew runClientGameTest            client de développement
+//   ./gradlew runProductionGameTest        jar final, comme dans le dossier mods
+// Sous Linux sans écran, ajouter « xvfb-run -a » devant.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "ui-utils-gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}
+
+configurations {
+	productionTestMods {
+		transitive = false
+		// Demandé seulement au lancement : cette API n'existe pas pour les premières 1.21
+		defaultDependencies { mods ->
+			mods.add(project.dependencies.create("net.fabricmc.fabric-api:fabric-client-gametest-api-v1:" + fabricApi.moduleVersion("fabric-client-gametest-api-v1", project.fabric_version)))
+		}
+	}
+}
+
+tasks.register("gametestJar", Jar) {
+	from sourceSets.gametest.output
+	archiveClassifier = "gametest-dev"
+	destinationDirectory = layout.buildDirectory.dir("devlibs")
+}
+
+tasks.register("remapGametestJar", net.fabricmc.loom.task.RemapJarTask) {
+	inputFile = tasks.named("gametestJar").flatMap { it.archiveFile }
+	classpath.from sourceSets.gametest.compileClasspath
+	addNestedDependencies = false
+	archiveClassifier = "gametest"
+	destinationDirectory = layout.buildDirectory.dir("devlibs")
+}
+
+tasks.register("runProductionGameTest", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+	group = "fabric"
+	description = "Lance les tests en jeu avec le jar final du mod."
+	mods.from(tasks.named("remapJar"), tasks.named("remapGametestJar"), configurations.productionTestMods)
+	jvmArgs.add("-Dfabric.client.gametest")
+	runDir = layout.buildDirectory.dir("run/productionGameTest")
+	useXVFB = false
 }
 
 publishing {

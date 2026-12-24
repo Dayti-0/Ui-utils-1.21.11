@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "ui-utils-gametest",
+  "version": "1.0.0",
+  "name": "UI Utils - tests en jeu",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "com.ui_utils.gametest.UiUtilsClientGameTest"
+    ]
+  },
+  "depends": {
+    "ui-utils": "*"
+  }
+}

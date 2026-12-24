@@ -14,9 +14,22 @@ concurrency:
 
 jobs:
   build:
-    name: Build et tests
+    name: Minecraft ${{ matrix.minecraft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Mêmes versions que build-all.bat
+      matrix:
+        include:
+          - { minecraft: '1.21', yarn: '1.21+build.9', fabric: '0.102.0+1.21' }
+          - { minecraft: '1.21.1', yarn: '1.21.1+build.3', fabric: '0.105.0+1.21.1' }
+          - { minecraft: '1.21.2', yarn: '1.21.2+build.1', fabric: '0.106.0+1.21.2' }
+          - { minecraft: '1.21.3', yarn: '1.21.3+build.2', fabric: '0.114.0+1.21.3' }
+          - { minecraft: '1.21.4', yarn: '1.21.4+build.8', fabric: '0.114.0+1.21.4' }
+          - { minecraft: '1.21.5', yarn: '1.21.5+build.1', fabric: '0.127.1+1.21.5' }
+          - { minecraft: '1.21.6', yarn: '1.21.6+build.1', fabric: '0.128.1+1.21.6' }
+          - { minecraft: '1.21.7', yarn: '1.21.7+build.8', fabric: '0.128.2+1.21.7' }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -25,16 +38,41 @@ jobs:
           java-version: '21'
       # Vérifie aussi la somme de contrôle de gradle-wrapper.jar
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build
-        run: ./gradlew build
+      - name: Build et tests
+        run: >
+          ./gradlew build
+          -Pminecraft_version=${{ matrix.minecraft }}
+          -Pyarn_mappings=${{ matrix.yarn }}
+          -Pfabric_version=${{ matrix.fabric }}
       - uses: actions/upload-artifact@v6
         with:
-          name: ui_utils
+          name: ui_utils-mc${{ matrix.minecraft }}
           path: build/libs/*.jar
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
-        if: failure()
+
+  jeu:
+    name: Tests en jeu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
         with:
-          name: rapports-tests
-          path: build/reports/
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      # Écran virtuel et rendu logiciel : pas de carte graphique sur GitHub
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
+      - name: Lancer le jeu avec le jar final
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionGameTest
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: captures
+          path: |
+            build/run/productionGameTest/screenshots/
+            build/run/productionGameTest/logs/
+            build/run/productionGameTest/crash-reports/
           if-no-files-found: ignore
