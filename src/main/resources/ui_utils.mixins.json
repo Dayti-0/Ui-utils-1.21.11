@@ -18,6 +18,7 @@
     "SleepingChatScreenMixin",
     "TitleScreenMixin",
     "accessor.ClientConnectionAccessor",
+    "accessor.MinecraftClientAccessor",
     "accessor.ScreenAccessor"
   ],
   "injectors": {

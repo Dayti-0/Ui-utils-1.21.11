@@ -11,6 +11,7 @@ public class UITheme {
     public static final int BORDER_OUTER = 0xFF18181b;
     public static final int TEXT = 0xFFfafafa;
     public static final int TEXT_DIM = 0xFF71717a;
+    public static final int TEXT_ERROR = 0xFFff5555;
     public static final int INPUT_BG = 0xE6141414;
     public static final int INPUT_BORDER = 0xFF3f3f46;
     public static final int INPUT_BORDER_FOCUS = 0xFF6366f1;
