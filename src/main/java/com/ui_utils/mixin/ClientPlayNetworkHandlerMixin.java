@@ -1,6 +1,7 @@
 package com.ui_utils.mixin;
 
 import com.ui_utils.features.PluginScanner;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.packet.s2c.play.CommandSuggestionsS2CPacket;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,6 +13,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onCommandSuggestions", at = @At("HEAD"))
     private void onCommandSuggestions(CommandSuggestionsS2CPacket packet, CallbackInfo ci) {
-        PluginScanner.onCommandSuggestions(packet);
+        // Called on the network thread first, then again on the client thread
+        if (MinecraftClient.getInstance().isOnThread()) {
+            PluginScanner.onCommandSuggestions(packet);
+        }
     }
 }

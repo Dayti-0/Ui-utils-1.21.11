@@ -1,17 +1,14 @@
 package com.ui_utils.features;
 
 import com.mojang.brigadier.suggestion.Suggestion;
-import com.mojang.brigadier.suggestion.Suggestions;
+import com.ui_utils.MainClient;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.network.packet.c2s.play.RequestCommandCompletionsC2SPacket;
 import net.minecraft.network.packet.s2c.play.CommandSuggestionsS2CPacket;
-import net.minecraft.text.Text;
 
 import java.util.*;
 
 public class PluginScanner {
-    private static final String P = "§7[§c*§7] ";
-    
     private static final Set<String> ANTICHEAT_LIST = Set.of(
         "nocheatplus", "negativity", "warden", "horizon", "illegalstack", 
         "coreprotect", "exploitsx", "vulcan", "abc", "spartan", "kauri", 
@@ -22,22 +19,24 @@ public class PluginScanner {
     
     private static final Random RANDOM = new Random();
     private static boolean scanning = false;
+    private static int scanId = 0;
     private static int ticksWaiting = 0;
-    private static final List<String> foundPlugins = new ArrayList<>();
     
-    public static void startScan() {
+    /**
+     * @return False if there is no server, or if a scan is already running
+     */
+    public static boolean startScan() {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() == null || mc.player == null) {
-            return;
+        if (scanning || mc.getNetworkHandler() == null || mc.player == null) {
+            return false;
         }
-        
-        if (scanning) return;
-        
-        foundPlugins.clear();
+
         scanning = true;
         ticksWaiting = 0;
-        
-        mc.getNetworkHandler().sendPacket(new RequestCommandCompletionsC2SPacket(RANDOM.nextInt(200), "ver "));
+        scanId = RANDOM.nextInt(200);
+
+        mc.getNetworkHandler().sendPacket(new RequestCommandCompletionsC2SPacket(scanId, "ver "));
+        return true;
     }
     
     public static void onTick() {
@@ -45,77 +44,39 @@ public class PluginScanner {
         
         ticksWaiting++;
         if (ticksWaiting >= 60) {
-            printResults();
+            printResults(List.of());
         }
     }
     
     public static void onCommandSuggestions(CommandSuggestionsS2CPacket packet) {
-        if (!scanning) return;
-        
-        scanning = false;
-        
-        try {
-            Suggestions suggestions = packet.getSuggestions();
-            MinecraftClient mc = MinecraftClient.getInstance();
-            
-            if (suggestions.isEmpty()) {
-                if (mc.player != null) {
-                    mc.player.sendMessage(Text.of(P + "§cNo plugins found or blocked"), false);
-                }
-                return;
+        // Other answers are for the commands typed by the player
+        if (!scanning || packet.id() != scanId) return;
+
+        Set<String> plugins = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (Suggestion suggestion : packet.getSuggestions().getList()) {
+            String pluginName = suggestion.getText().trim();
+            if (!pluginName.isEmpty()) {
+                plugins.add(pluginName);
             }
-            
-            for (Suggestion suggestion : suggestions.getList()) {
-                String pluginName = suggestion.getText().trim();
-                if (!pluginName.isEmpty() && !foundPlugins.contains(pluginName.toLowerCase())) {
-                    foundPlugins.add(pluginName);
-                }
-            }
-            
-            printResults();
-        } catch (Exception e) {
-            scanning = false;
         }
+        printResults(plugins);
     }
-    
-    private static void printResults() {
+
+    private static void printResults(Collection<String> plugins) {
         scanning = false;
-        ticksWaiting = 0;
-        
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null) return;
-        
-        if (foundPlugins.isEmpty()) {
-            mc.player.sendMessage(Text.of(P + "§cNo plugins found"), false);
+
+        if (plugins.isEmpty()) {
+            MainClient.sendMessage("§cNo plugins found or blocked");
             return;
         }
-        
-        foundPlugins.sort(String.CASE_INSENSITIVE_ORDER);
-        
-        StringBuilder sb = new StringBuilder();
-        sb.append(P).append("Plugins §7(§c").append(foundPlugins.size()).append("§7): ");
-        
-        for (int i = 0; i < foundPlugins.size(); i++) {
-            String plugin = foundPlugins.get(i);
-            if (ANTICHEAT_LIST.contains(plugin.toLowerCase()) || 
-                plugin.toLowerCase().contains("exploit") || 
-                plugin.toLowerCase().contains("cheat") || 
-                plugin.toLowerCase().contains("illegal")) {
-                sb.append("§4");
-            } else {
-                sb.append("§c");
-            }
-            sb.append(plugin);
-            if (i < foundPlugins.size() - 1) {
-                sb.append("§7, ");
-            }
+
+        List<String> names = new ArrayList<>();
+        for (String plugin : plugins) {
+            String lower = plugin.toLowerCase(Locale.ROOT);
+            boolean highlighted = ANTICHEAT_LIST.contains(lower)
+                    || lower.contains("exploit") || lower.contains("cheat") || lower.contains("illegal");
+            names.add((highlighted ? "§4" : "§c") + plugin);
         }
-        
-        mc.player.sendMessage(Text.of(sb.toString()), false);
-        foundPlugins.clear();
-    }
-    
-    public static boolean isScanning() {
-        return scanning;
+        MainClient.sendMessage("Plugins §7(§c" + names.size() + "§7): " + String.join("§7, ", names));
     }
 }

@@ -1,12 +1,10 @@
 package com.ui_utils.gui;
 
+import com.ui_utils.features.CommandSystem;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
-import com.ui_utils.SharedVariables;
-
-import java.util.regex.Pattern;
 
 public class ChatTextFieldWidget extends CustomTextFieldWidget {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
@@ -17,25 +15,22 @@ public class ChatTextFieldWidget extends CustomTextFieldWidget {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ENTER) {
-            String toggleCmd = SharedVariables.commandPrefix + "toggleuiutils";
-            if (this.getText().equalsIgnoreCase(toggleCmd)) {
-                SharedVariables.enabled = !SharedVariables.enabled;
-                if (mc.player != null) {
-                    mc.player.sendMessage(Text.of("§7UI-Utils: " + (SharedVariables.enabled ? "ON" : "OFF")), false);
-                }
-                this.setText("");
-                return false;
-            }
-            if (mc.getNetworkHandler() != null) {
-                if (this.getText().startsWith("/")) {
-                    mc.getNetworkHandler().sendChatCommand(this.getText().replaceFirst(Pattern.quote("/"), ""));
-                } else {
-                    mc.getNetworkHandler().sendChatMessage(this.getText());
-                }
-            }
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            String text = this.getText().trim();
             this.setText("");
+            submit(text);
+            return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private static void submit(String text) {
+        if (text.isEmpty() || CommandSystem.tryExecute(text) || mc.getNetworkHandler() == null) return;
+
+        if (text.startsWith("/")) {
+            mc.getNetworkHandler().sendChatCommand(text.substring(1));
+        } else {
+            mc.getNetworkHandler().sendChatMessage(text);
+        }
     }
 }

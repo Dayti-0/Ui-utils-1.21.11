@@ -3,7 +3,7 @@ package com.ui_utils.mixin;
 import com.ui_utils.gui.CustomButtonWidget;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.SignEditScreen;
+import net.minecraft.client.gui.screen.ingame.AbstractSignEditScreen;
 import net.minecraft.text.Text;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.ui_utils.SharedVariables;
 
-@Mixin(SignEditScreen.class)
+// Normal and hanging signs
+@Mixin(AbstractSignEditScreen.class)
 public class SignEditScreenMixin extends Screen {
     protected SignEditScreenMixin(Text title) {
         super(title);
