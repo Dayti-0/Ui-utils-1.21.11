@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
 
-# Lecture seule : ce workflow n'écrit rien dans le dépôt
+# Read only: this workflow writes nothing in the repository
 permissions:
   contents: read
 
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Mêmes versions que build-all.bat
+      # Same versions as build-all.bat
       matrix:
         include:
           - { minecraft: '1.21', yarn: '1.21+build.9', fabric: '0.102.0+1.21' }
@@ -36,9 +36,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # Vérifie aussi la somme de contrôle de gradle-wrapper.jar
+      # Also checks the checksum of gradle-wrapper.jar
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build et tests
+      - name: Build and unit tests
         run: >
           ./gradlew build
           -Pminecraft_version=${{ matrix.minecraft }}
@@ -50,10 +50,18 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
 
-  jeu:
-    name: Tests en jeu
+  game:
+    name: In game ${{ matrix.minecraft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { minecraft: '1.21.4', yarn: '1.21.4+build.8', fabric: '0.119.4+1.21.4' }
+          - { minecraft: '1.21.5', yarn: '1.21.5+build.1', fabric: '0.127.1+1.21.5' }
+          - { minecraft: '1.21.7', yarn: '1.21.7+build.8', fabric: '0.128.2+1.21.7' }
+          - { minecraft: '1.21.8', yarn: '1.21.8+build.1', fabric: '0.130.0+1.21.8' }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -61,16 +69,21 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-      # Écran virtuel et rendu logiciel : pas de carte graphique sur GitHub
+      # Virtual screen and software rendering: GitHub has no graphics card
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
-      - name: Lancer le jeu avec le jar final
+      - name: Run the final jar in the game
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runProductionGameTest
+        run: >
+          xvfb-run -a -s "-screen 0 1280x720x24"
+          ./gradlew runProductionGameTest
+          -Pminecraft_version=${{ matrix.minecraft }}
+          -Pyarn_mappings=${{ matrix.yarn }}
+          -Pfabric_version=${{ matrix.fabric }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: captures
+          name: game-mc${{ matrix.minecraft }}
           path: |
             build/run/productionGameTest/screenshots/
             build/run/productionGameTest/logs/

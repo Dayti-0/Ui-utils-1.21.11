@@ -4,14 +4,16 @@ import com.ui_utils.MainClient;
 import com.ui_utils.SharedVariables;
 import com.ui_utils.gui.ChatTextFieldWidget;
 import com.ui_utils.gui.UpdateScreen;
-import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.screen.ChatScreen;
+import net.minecraft.client.gui.screen.DisconnectedScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.client.gui.screen.ingame.LecternScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
@@ -24,17 +26,27 @@ import net.minecraft.screen.GenericContainerScreenHandler;
 import net.minecraft.screen.LecternScreenHandler;
 import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Window;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * Démarre un vrai client, crée un monde solo et vérifie le mod à l'écran.
- * Tout se passe en local : aucun serveur extérieur n'est contacté.
+ * Starts a real client, creates a singleplayer world and checks the mod on screen.
+ * Everything stays on this computer: no outside server is contacted by the tests.
  */
 public class UiUtilsClientGameTest implements FabricClientGameTest {
     private final List<String> failures = new ArrayList<>();
@@ -47,38 +59,44 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         this.context = context;
 
-        // Applique tous les mixins d'un coup : une cible introuvable échoue ici, pas en pleine partie
+        // Applies every mixin at once: a missing target fails here, not in the middle of a game
         check("mixins", () -> context.runOnClient(mc -> MixinEnvironment.getCurrentEnvironment().audit()));
-        check("nom d'utilisateur", this::usernameButtonChangesTheSession);
-        check("ecran de mise a jour", this::updateScreenShowsItsButtons);
+        check("username button", this::usernameButtonChangesTheSession);
+        check("resource pack buttons", this::resourcePackButtonsKeepTheirColor);
+        check("update screen", this::updateScreenOpens);
 
         this.world = context.worldBuilder().create();
         this.world.getClientWorld().waitForChunksRender();
 
-        check("superposition", this::overlayFitsTheScreen);
-        check("touche de barre rapide", this::hotbarKeySwapsOnce);
-        check("file d'attente", this::queueSendsItsPackets);
-        check("paquet fabrique", this::clickSlotPacketIsCreated);
-        check("resynchronisation", this::resyncRestoresTheInventory);
-        check("commande dans une interface", this::commandFromTheOverlayChatField);
-        check("ecran sauvegarde", this::savedScreenIsLoadedFromChat);
-        check("pupitre", this::lecternHasOneOverlay);
-
+        check("overlay", this::overlayFitsTheScreen);
+        check("hotbar key", this::hotbarKeySwapsOnce);
+        check("packet queue", this::queueSendsItsPackets);
+        check("blocked packets", this::blockedPacketsStayOnTheClient);
+        check("resync", this::resyncRestoresTheInventory);
+        check("command in a GUI", this::commandFromTheOverlayChatField);
+        check("command in the creative inventory", this::commandFromTheCreativeInventory);
+        check("saved screen", this::savedScreenIsLoadedFromChat);
+        check("lectern", this::lecternHasOneOverlay);
+        check("packet window", this::packetWindowSendsOnce);
         this.world.close();
 
+        // Leaves the world by itself: no world.close() afterwards
+        context.worldBuilder().create().getClientWorld().waitForChunksRender();
+        check("joinserver", this::joinServerLeavesTheWorld);
+
         if (!failures.isEmpty()) {
-            throw new AssertionError(failures.size() + " échec(s) :\n- " + String.join("\n- ", failures));
+            throw new AssertionError(failures.size() + " failure(s):\n- " + String.join("\n- ", failures));
         }
     }
 
     private void check(String name, Runnable test) {
         try {
             test.run();
-            MainClient.LOGGER.info("[test] OK    {}", name);
+            MainClient.LOGGER.info("[test] OK {}", name);
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
-            MainClient.LOGGER.error("[test] ECHEC {}", name, t);
-            failures.add(name + " : " + cause);
+            MainClient.LOGGER.error("[test] FAILED {}", name, t);
+            failures.add(name + ": " + cause);
         }
         context.runOnClient(mc -> {
             SharedVariables.enabled = true;
@@ -98,33 +116,45 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
 
     private void usernameButtonChangesTheSession() {
         context.setScreen(() -> new MultiplayerScreen(new TitleScreen()));
-        context.waitTicks(2);
-        context.takeScreenshot("multijoueur");
         press("User");
         context.waitTicks(2);
-        context.takeScreenshot("nom-utilisateur");
+        context.takeScreenshot("username");
         context.runOnClient(mc -> child(mc.currentScreen, TextFieldWidget.class).setText("TestUiUtils"));
         press("Apply");
         String name = context.computeOnClient(mc -> mc.getSession().getUsername());
-        expect(name.equals("TestUiUtils"), "le nom est resté « " + name + " »");
+        expect(name.equals("TestUiUtils"), "the username is still " + name);
     }
 
-    private void updateScreenShowsItsButtons() {
+    private void resourcePackButtonsKeepTheirColor() {
+        context.setScreen(() -> new MultiplayerScreen(new TitleScreen()));
+        press("Bypass");
+        context.setScreen(() -> new MultiplayerScreen(new TitleScreen()));
+        context.waitTicks(2);
+        context.takeScreenshot("multiplayer");
+        String label = context.computeOnClient(mc -> button(mc.currentScreen, "Bypass").getMessage().getString());
+        press("Bypass");
+        expect(label.startsWith("§a"), "Bypass is on but its button is not green after reopening the screen");
+    }
+
+    private void updateScreenOpens() {
         context.setScreen(() -> new UpdateScreen(Text.empty()));
         context.waitTicks(2);
-        context.takeScreenshot("mise-a-jour");
+        context.takeScreenshot("update");
     }
 
     private void overlayFitsTheScreen() {
         openChest();
-        context.takeScreenshot("coffre");
+        hoverFirstSlot();
+        context.takeScreenshot("chest");
         context.runOnClient(mc -> {
             Screen screen = mc.currentScreen;
-            ChatTextFieldWidget chat = child(screen, ChatTextFieldWidget.class);
+            int chatTop = child(screen, ChatTextFieldWidget.class).getY() - 3;
+            int chestLeft = (screen.width - 176) / 2;
             for (Element element : screen.children()) {
                 if (element instanceof ButtonWidget button) {
-                    expect(button.getY() + button.getHeight() <= chat.getY() - 2,
-                            "« " + button.getMessage().getString() + " » déborde (écran de " + screen.height + ")");
+                    String label = button.getMessage().getString();
+                    expect(button.getY() + button.getHeight() <= chatTop, label + " is under the chat field");
+                    expect(button.getX() + button.getWidth() <= chestLeft, label + " covers the chest");
                 }
             }
         });
@@ -135,8 +165,8 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         hoverFirstSlot();
         context.getInput().pressKey(GLFW.GLFW_KEY_1);
         context.waitTicks(5);
-        boolean moved = world.getServer().computeOnServer(server -> player(server).getInventory().getStack(0).isOf(Items.DIAMOND));
-        expect(moved, "le diamant n'est pas arrivé dans la barre rapide");
+        boolean moved = onServer(player -> player.getInventory().getStack(0).isOf(Items.DIAMOND));
+        expect(moved, "the diamond did not reach the hotbar");
     }
 
     private void queueSendsItsPackets() {
@@ -144,25 +174,30 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         press("Delay packets");
         clickFirstSlot();
         clickFirstSlot();
-        expect(queueSize() == 2, "2 clics attendus dans la file, trouvé " + queueSize());
-        context.takeScreenshot("file-d-attente");
+        expect(queueSize() == 2, "2 clicks expected in the queue, found " + queueSize());
+        context.waitTicks(2);
+        context.takeScreenshot("queue");
 
         press("Send One");
-        expect(queueSize() == 1, "Send One doit laisser 1 paquet, il en reste " + queueSize());
+        expect(queueSize() == 1, "Send One must leave 1 packet, found " + queueSize());
         context.waitTicks(5);
-        boolean picked = world.getServer().computeOnServer(server -> player(server).currentScreenHandler.getCursorStack().isOf(Items.DIAMOND));
-        expect(picked, "le serveur n'a pas reçu le clic de Send One");
+        expect(serverCursorHasDiamond(), "the server did not receive the click of Send One");
 
         press("Spam");
-        expect(queueSize() == 1, "Spam ne doit pas changer la file, elle contient " + queueSize());
+        expect(queueSize() == 1, "Spam must not change the queue, found " + queueSize());
+        context.waitTicks(5);
+        expect(!serverCursorHasDiamond(), "the server did not receive the click of Spam");
+
         press("Pop Last");
-        expect(queueSize() == 0, "Pop Last doit vider la file");
+        expect(queueSize() == 0, "Pop Last must empty the queue");
     }
 
-    private void clickSlotPacketIsCreated() {
-        Object packet = context.computeOnClient(mc -> MainClient.createClickSlotPacket(
-                1, 1, 0, 0, SlotActionType.PICKUP, ItemStack.EMPTY, new Int2ObjectArrayMap<>()));
-        expect(packet != null, "le paquet Click Slot n'a pas pu être créé");
+    private void blockedPacketsStayOnTheClient() {
+        openChest();
+        press("Send packets");
+        clickFirstSlot();
+        context.waitTicks(5);
+        expect(!serverCursorHasDiamond(), "the server received a blocked click");
     }
 
     private void resyncRestoresTheInventory() {
@@ -171,19 +206,38 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         press("Resync Inv");
         context.waitTicks(5);
         boolean restored = context.computeOnClient(mc -> mc.player.currentScreenHandler.getSlot(0).getStack().isOf(Items.DIAMOND));
-        expect(restored, "la case modifiée côté client n'a pas été corrigée par le serveur");
+        expect(restored, "the server did not correct the slot changed on the client");
     }
 
     private void commandFromTheOverlayChatField() {
         openChest();
-        context.runOnClient(mc -> {
-            ChatTextFieldWidget chat = child(mc.currentScreen, ChatTextFieldWidget.class);
-            mc.currentScreen.setFocused(chat);
-            chat.setText(",prefix ;");
-        });
-        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        typeInOverlay(",prefix ;");
         String prefix = context.computeOnClient(mc -> SharedVariables.commandPrefix);
-        expect(prefix.equals(";"), "la commande est partie dans le chat au lieu d'être exécutée");
+        expect(prefix.equals(";"), "the command was not executed");
+        try {
+            String saved = Files.readString(FabricLoader.getInstance().getConfigDir().resolve("ui_utils.json"));
+            expect(saved.contains("\";\""), "the prefix was not saved: " + saved);
+        } catch (IOException e) {
+            throw new AssertionError("the settings were not saved", e);
+        }
+        boolean open = context.computeOnClient(mc -> mc.currentScreen instanceof GenericContainerScreen);
+        expect(open, "typing in the chat field closed the chest");
+    }
+
+    private void commandFromTheCreativeInventory() {
+        world.getServer().runCommand("gamemode creative @a");
+        context.waitFor(mc -> mc.player.getAbilities().creativeMode);
+        context.setScreen(() -> {
+            var player = net.minecraft.client.MinecraftClient.getInstance().player;
+            return new CreativeInventoryScreen(player, player.networkHandler.getEnabledFeatures(), false);
+        });
+        context.waitTicks(2);
+        typeInOverlay(",prefix !");
+        context.takeScreenshot("creative");
+        String prefix = context.computeOnClient(mc -> SharedVariables.commandPrefix);
+        world.getServer().runCommand("gamemode survival @a");
+        context.waitFor(mc -> !mc.player.getAbilities().creativeMode);
+        expect(prefix.equals("!"), "the command was not executed");
     }
 
     private void savedScreenIsLoadedFromChat() {
@@ -191,26 +245,54 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         press("Save GUI");
         context.runOnClient(mc -> mc.player.closeHandledScreen());
         context.setScreen(() -> new ChatScreen(""));
-        context.runOnClient(mc -> ((ChatScreen) mc.currentScreen).sendMessage(",screen load default", false));
-        context.waitTicks(2);
-        boolean shown = context.computeOnClient(mc -> mc.currentScreen instanceof GenericContainerScreen);
-        expect(shown, "l'interface sauvegardée s'est refermée aussitôt");
+        context.getInput().typeChars(",screen load default");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(3);
+        String shown = context.computeOnClient(mc -> String.valueOf(mc.currentScreen));
+        boolean loaded = context.computeOnClient(mc -> mc.currentScreen instanceof GenericContainerScreen);
+        expect(loaded, "the saved GUI did not stay open, current screen: " + shown);
     }
 
     private void lecternHasOneOverlay() {
         world.getServer().runOnServer(server -> player(server).openHandledScreen(new SimpleNamedScreenHandlerFactory(
-                (syncId, inventory, player) -> new LecternScreenHandler(syncId), Text.literal("Pupitre"))));
+                (syncId, inventory, player) -> new LecternScreenHandler(syncId), Text.literal("Lectern"))));
         context.waitForScreen(LecternScreen.class);
         context.waitTicks(3);
-        context.takeScreenshot("pupitre");
+        context.takeScreenshot("lectern");
         long fields = context.computeOnClient(mc -> mc.currentScreen.children().stream()
                 .filter(ChatTextFieldWidget.class::isInstance).count());
-        expect(fields == 1, "1 champ de chat attendu, trouvé " + fields);
+        expect(fields == 1, "1 chat field expected, found " + fields);
     }
 
-    // --- Outils -------------------------------------------------------------------------------
+    /** One click takes the diamond, a second one would put it back. */
+    private void packetWindowSendsOnce() {
+        openChest();
+        press("Fabricate packet");
+        clickInWindow("Choose Packet", "Click Slot");
+        JFrame frame = window("Click Slot Packet");
+        List<JTextField> fields = Arrays.stream(frame.getContentPane().getComponents())
+                .filter(JTextField.class::isInstance).map(JTextField.class::cast).toList();
+        String syncId = String.valueOf(context.<Integer, RuntimeException>computeOnClient(mc -> mc.player.currentScreenHandler.syncId));
+        expect(fields.get(0).getText().equals(syncId), "the sync id is not filled in");
+        onSwing(() -> fields.get(2).setText("0"));
+        clickInWindow("Click Slot Packet", "Send");
+        context.waitTicks(10);
+        boolean taken = serverCursorHasDiamond();
+        onSwing(frame::dispose);
+        expect(taken, "the server did not receive the click exactly once");
+    }
 
-    /** Ouvre un grand coffre côté serveur, avec un diamant dans la première case. */
+    /** Nothing listens on port 1: the connection fails, but it has to be attempted. */
+    private void joinServerLeavesTheWorld() {
+        context.setScreen(() -> new ChatScreen(""));
+        context.getInput().typeChars(",joinserver 127.0.0.1:1");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitFor(mc -> mc.world == null && mc.currentScreen instanceof DisconnectedScreen, 600);
+    }
+
+    // --- Tools --------------------------------------------------------------------------------
+
+    /** Opens a double chest on the server, with a diamond in the first slot. */
     private void openChest() {
         world.getServer().runOnServer(server -> {
             chest.clear();
@@ -218,14 +300,14 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
             player(server).getInventory().clear();
             player(server).openHandledScreen(new SimpleNamedScreenHandlerFactory(
                     (syncId, inventory, player) -> GenericContainerScreenHandler.createGeneric9x6(syncId, inventory, chest),
-                    Text.literal("Coffre de test")));
+                    Text.literal("Test chest")));
         });
         context.waitForScreen(GenericContainerScreen.class);
         context.waitFor(mc -> mc.player.currentScreenHandler.getSlot(0).getStack().isOf(Items.DIAMOND));
         context.waitTicks(2);
     }
 
-    /** Place la souris sur la première case du coffre (fenêtre de 176 x 222). */
+    /** Moves the mouse over the first slot of the chest (176 x 222 in the middle of the screen). */
     private void hoverFirstSlot() {
         double[] position = context.computeOnClient(mc -> {
             double scaleX = (double) mc.getWindow().getWidth() / mc.getWindow().getScaledWidth();
@@ -241,8 +323,23 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
                 mc.player.currentScreenHandler.syncId, 0, 0, SlotActionType.PICKUP, mc.player));
     }
 
+    private void typeInOverlay(String text) {
+        context.runOnClient(mc -> mc.currentScreen.setFocused(child(mc.currentScreen, ChatTextFieldWidget.class)));
+        context.getInput().typeChars(text);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(2);
+    }
+
     private int queueSize() {
-        return context.computeOnClient(mc -> SharedVariables.delayedUIPackets.size());
+        return context.<Integer, RuntimeException>computeOnClient(mc -> SharedVariables.delayedUIPackets.size());
+    }
+
+    private boolean serverCursorHasDiamond() {
+        return onServer(player -> player.currentScreenHandler.getCursorStack().isOf(Items.DIAMOND));
+    }
+
+    private boolean onServer(java.util.function.Predicate<ServerPlayerEntity> question) {
+        return world.getServer().<Boolean, RuntimeException>computeOnServer(server -> question.test(player(server)));
     }
 
     private void press(String label) {
@@ -256,7 +353,7 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
                 return button;
             }
         }
-        throw new AssertionError("bouton « " + label + " » introuvable");
+        throw new AssertionError("button not found: " + label);
     }
 
     private static <T> T child(Screen screen, Class<T> type) {
@@ -265,11 +362,41 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
                 return type.cast(element);
             }
         }
-        throw new AssertionError(type.getSimpleName() + " introuvable");
+        throw new AssertionError(type.getSimpleName() + " not found");
     }
 
-    private static ServerPlayerEntity player(net.minecraft.server.MinecraftServer server) {
+    private static ServerPlayerEntity player(MinecraftServer server) {
         return server.getPlayerManager().getPlayerList().get(0);
+    }
+
+    private JFrame window(String title) {
+        for (int i = 0; i < 100; i++) {
+            for (Window window : Window.getWindows()) {
+                if (window instanceof JFrame frame && frame.isShowing() && frame.getTitle().equals(title)) {
+                    return frame;
+                }
+            }
+            context.waitTick();
+        }
+        throw new AssertionError("window not found: " + title);
+    }
+
+    private void clickInWindow(String title, String label) {
+        for (Component component : window(title).getContentPane().getComponents()) {
+            if (component instanceof JButton button && button.getText().equals(label)) {
+                onSwing(button::doClick);
+                return;
+            }
+        }
+        throw new AssertionError("button not found in " + title + ": " + label);
+    }
+
+    private static void onSwing(Runnable action) {
+        try {
+            SwingUtilities.invokeAndWait(action);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static void expect(boolean condition, String message) {
