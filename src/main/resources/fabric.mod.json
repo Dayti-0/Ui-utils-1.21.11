@@ -33,15 +33,11 @@
   "depends": {
     "fabricloader": ">=0.15.0",
     "fabric-api": "*",
-    "minecraft": ">=1.21 <=1.21.99",
+    "minecraft": ">=1.21 <1.21.9",
     "java": ">=21"
   },
 
   "accessWidener": "ui_utils.accesswidener",
-
-  "suggests": {
-    "another-mod": "*"
-  },
 
   "breaks": {
     "modernfix": "*",
