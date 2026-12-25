@@ -1,6 +1,6 @@
 # UI-Utils
 
-Fabric mod for debugging server GUIs and packets. Supports Minecraft 1.21 - 1.21.7.
+Fabric mod for debugging server GUIs and packets. Supports Minecraft 1.21 - 1.21.8.
 
 ---
 
@@ -36,7 +36,9 @@ Fabric mod for debugging server GUIs and packets. Supports Minecraft 1.21 - 1.21
 | 1.21.6 | [ui_utils-2.4.1-mc1.21.6.jar](https://github.com/FrannnnDev/ui-utils-advanced/releases/download/v2.4.1/ui_utils-2.4.1-mc1.21.6.jar) |
 | 1.21.7 | [ui_utils-2.4.1-mc1.21.7.jar](https://github.com/FrannnnDev/ui-utils-advanced/releases/download/v2.4.1/ui_utils-2.4.1-mc1.21.7.jar) |
 
-> **Note:** Versions 1.21.8-1.21.11 are not yet supported due to incomplete Fabric yarn mappings.
+> **Note:** These JARs are the original 2.4.1 release. They do not contain the latest fixes of this repository (on 1.21.7, the 2.4.1 code crashes when the game starts). To get the fixes, [build the mod](#building) or open the last successful run of the [Actions tab](../../actions/workflows/build.yml) and download `ui_utils-mc<version>` (GitHub account needed).
+>
+> Versions 1.21.9-1.21.11 are not supported.
 
 ---
 
@@ -54,28 +56,31 @@ Open any inventory to see the UI-Utils overlay on the left side.
 
 ### Info Panel
 
-Located at the top-right of the overlay:
+Located beside the buttons, or in the top-right corner when the screen is too small:
 
 | Field | Description |
 |-------|-------------|
 | Sync | Current screen handler sync ID used by packets |
 | Rev | Current revision number for packet validation |
+| Slot | Number of the slot under the mouse, to use in a fabricated packet |
 
 ### Button List
+
+Hold the mouse over a button to see what it does.
 
 | Button | Description |
 |--------|-------------|
 | Close without packet | Closes GUI client-side only. Server thinks GUI is still open |
 | Desync | Sends close packet to server but keeps GUI open client-side |
 | Send packets: true/false | Toggle whether click packets are sent to server |
-| Delay packets: true/false | When ON, stores all click packets in queue instead of sending |
+| Delay packets: true/false | When ON, stores all click packets in queue instead of sending. Turning it OFF sends the queue |
 | Leave & Send Packets | Sends all queued packets at once, then closes GUI |
 | Fabricate packet | Opens external window to create custom packets (not available on Mac) |
 | Copy GUI Title JSON | Copies current GUI title as JSON to clipboard |
 | Save GUI / Load GUI | Save current GUI state to memory or restore it |
 | Clear Queue / Queue: N | Clear all queued packets or show current queue count |
 | Resync Inv / Disconnect | Force inventory resync or disconnect from server |
-| [-] Spam (xN) [+] | Send all queued packets N times. Use - and + to adjust multiplier |
+| [-] Spam (xN) [+] | Send all queued packets N times and keep the queue. Use - and + to adjust multiplier |
 | Send One / Pop Last | Send first packet from queue or remove last packet without sending |
 
 ### Chat Input
@@ -85,19 +90,20 @@ At the bottom-left of any GUI there is a chat input field:
 - Type messages --> sends to server chat
 - Start with `/` --> sends as server command
 - Start with `,` --> executes UI-Utils command
+- Escape --> leaves the field without closing the GUI
 
 ---
 
 ## Multiplayer Screen
 
-Custom buttons appear at the top of the multiplayer server list.
+Custom buttons appear at the bottom of the multiplayer server list.
 
 ### Left Side - Resource Pack
 
 | Button | Description |
 |--------|-------------|
 | Bypass | Bypass required resource packs. Tells server pack was loaded without downloading. Green when active |
-| Deny | Force deny all resource packs. Use if Bypass alone still kicks you. Green when active |
+| Deny | With Bypass: does the same for optional resource packs. Use if Bypass alone still kicks you. Green when active |
 
 ### Right Side - Utilities
 
@@ -118,7 +124,9 @@ Custom buttons appear at the top of the multiplayer server list.
 
 ## Commands
 
-All commands use `,` prefix by default. Change with `,prefix <new>`.
+All commands use `,` prefix by default. Change with `,prefix <new>` (it cannot start with `/`).
+
+The prefix and the state of the overlay (on/off) are kept in `config/ui_utils.json`.
 
 ### General
 
@@ -214,7 +222,7 @@ Examples:
 
 ## Fabricate Packet
 
-External window for creating custom packets.
+External window for creating custom packets. Sync Id and Revision are filled in with the numbers of the open GUI.
 
 ### ClickSlotC2SPacket
 
@@ -224,10 +232,10 @@ Used for clicking slots in GUIs.
 |-------|-------------|
 | Sync Id | From overlay info panel |
 | Revision | From overlay info panel |
-| Slot | Slot number to click (starts at 0) |
+| Slot | Slot number to click (starts at 0), shown in the overlay info panel |
 | Button | 0 = left click, 1 = right click, 0-8 = hotbar slot, 40 = offhand |
 | Action | PICKUP, QUICK_MOVE, SWAP, CLONE, THROW, QUICK_CRAFT, PICKUP_ALL |
-| Times to send | Number of packets to send |
+| Times to send | Number of packets to send (1 to 1000) |
 | Delay | Check to add packet to delay queue instead of sending |
 
 ### ButtonClickC2SPacket
@@ -238,7 +246,7 @@ Used for clicking buttons in server GUIs (enchantment tables, stonecutters, etc)
 |-------|-------------|
 | Sync Id | From overlay info panel |
 | Button Id | Button number to click (starts at 0) |
-| Times to send | Number of packets to send |
+| Times to send | Number of packets to send (1 to 1000) |
 | Delay | Check to add packet to delay queue instead of sending |
 
 ---
@@ -261,7 +269,20 @@ Type `,toggleuiutils` in chat or any GUI chat input to enable or disable the mod
 .\build-all.bat
 ```
 
-Output JARs will be in `build/libs/` (single) or `build/multiversion/` (all versions).
+Output JARs will be in `build/libs/` (single) or `releases/` (all versions).
+
+### Another Version
+```
+.\gradlew build -Pminecraft_version=1.21.8 -Pyarn_mappings=1.21.8+build.1 -Pfabric_version=0.130.0+1.21.8
+```
+
+### Tests
+```
+.\gradlew test
+.\gradlew runProductionGameTest
+```
+
+The second command starts the game with the final JAR, creates a singleplayer world and checks the overlay (Minecraft 1.21.4 and later). GitHub runs both on every push.
 
 ---
 
