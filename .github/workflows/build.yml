@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Same versions as build-all.bat
+      # Versions of build-all.bat, and 1.21.8
       matrix:
         include:
           - { minecraft: '1.21', yarn: '1.21+build.9', fabric: '0.102.0+1.21' }
@@ -30,6 +30,7 @@ jobs:
           - { minecraft: '1.21.5', yarn: '1.21.5+build.1', fabric: '0.127.1+1.21.5' }
           - { minecraft: '1.21.6', yarn: '1.21.6+build.1', fabric: '0.128.1+1.21.6' }
           - { minecraft: '1.21.7', yarn: '1.21.7+build.8', fabric: '0.128.2+1.21.7' }
+          - { minecraft: '1.21.8', yarn: '1.21.8+build.1', fabric: '0.130.0+1.21.8' }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
