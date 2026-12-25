@@ -3,11 +3,14 @@ package com.ui_utils.gametest;
 import com.ui_utils.MainClient;
 import com.ui_utils.SharedVariables;
 import com.ui_utils.gui.ChatTextFieldWidget;
+import com.ui_utils.gui.UITheme;
 import com.ui_utils.gui.UpdateScreen;
+import com.ui_utils.util.OverlayLayout;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.gui.screen.DisconnectedScreen;
@@ -32,17 +35,20 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 
+import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Window;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * Starts a real client, creates a singleplayer world and checks the mod on screen.
@@ -118,7 +124,7 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         context.setScreen(() -> new MultiplayerScreen(new TitleScreen()));
         press("User");
         context.waitTicks(2);
-        context.takeScreenshot("username");
+        expectText("username", "title", mc -> new int[]{mc.currentScreen.width / 2 - 40, mc.currentScreen.height / 2 - 40, 80, 9});
         context.runOnClient(mc -> child(mc.currentScreen, TextFieldWidget.class).setText("TestUiUtils"));
         press("Apply");
         String name = context.computeOnClient(mc -> mc.getSession().getUsername());
@@ -139,13 +145,18 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
     private void updateScreenOpens() {
         context.setScreen(() -> new UpdateScreen(Text.empty()));
         context.waitTicks(2);
-        context.takeScreenshot("update");
+        expectText("update", "title", mc -> new int[]{mc.currentScreen.width / 2 - 50, 72, 100, 9});
     }
 
     private void overlayFitsTheScreen() {
         openChest();
         hoverFirstSlot();
-        context.takeScreenshot("chest");
+        expectText("chest", "info panel", mc -> {
+            int left = (mc.currentScreen.width - 176) / 2;
+            int top = (mc.currentScreen.height - 222) / 2;
+            int x = OverlayLayout.of(mc.currentScreen.height, left).infoX(mc.currentScreen.width, left, top, 56, 34);
+            return new int[]{x, OverlayLayout.MARGIN, 56, 34};
+        });
         context.runOnClient(mc -> {
             Screen screen = mc.currentScreen;
             int chatTop = child(screen, ChatTextFieldWidget.class).getY() - 3;
@@ -228,7 +239,7 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         world.getServer().runCommand("gamemode creative @a");
         context.waitFor(mc -> mc.player.getAbilities().creativeMode);
         context.setScreen(() -> {
-            var player = net.minecraft.client.MinecraftClient.getInstance().player;
+            var player = MinecraftClient.getInstance().player;
             return new CreativeInventoryScreen(player, player.networkHandler.getEnabledFeatures(), false);
         });
         context.waitTicks(2);
@@ -316,6 +327,38 @@ public class UiUtilsClientGameTest implements FabricClientGameTest {
         });
         context.getInput().setCursorPos(position[0], position[1]);
         context.waitTicks(3);
+    }
+
+    /**
+     * Takes a screenshot and looks for the color of the texts: a text drawn without opacity, or under
+     * a panel, gives no error in the game.
+     * @param area x, y, width and height of the text, in GUI pixels
+     */
+    private void expectText(String screenshot, String what, Function<MinecraftClient, int[]> area) {
+        int[] box = context.computeOnClient(area::apply);
+        int screenWidth = context.<Integer, RuntimeException>computeOnClient(mc -> mc.currentScreen.width);
+        BufferedImage image;
+        try {
+            image = ImageIO.read(context.takeScreenshot(screenshot).toFile());
+        } catch (IOException e) {
+            throw new AssertionError("the screenshot can not be read", e);
+        }
+
+        double scale = (double) image.getWidth() / screenWidth;
+        int found = 0;
+        for (int y = (int) (box[1] * scale); y < (box[1] + box[3]) * scale; y++) {
+            for (int x = (int) (box[0] * scale); x < (box[0] + box[2]) * scale; x++) {
+                if (isTextColor(image.getRGB(x, y))) found++;
+            }
+        }
+        expect(found >= 20 * scale * scale, screenshot + ": " + what + " not visible (" + found + " pixels)");
+    }
+
+    private static boolean isTextColor(int color) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            if (Math.abs((color >> shift & 0xFF) - (UITheme.TEXT >> shift & 0xFF)) > 4) return false;
+        }
+        return true;
     }
 
     private void clickFirstSlot() {
