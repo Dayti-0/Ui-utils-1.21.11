@@ -70,8 +70,11 @@ test {
 //   ./gradlew runClientGameTest          development client
 //   ./gradlew runProductionGameTest      final jar, as in the mods folder
 // On Linux without a screen, add "xvfb-run -a" in front.
-// The test API of Fabric does not exist for the first 1.21 versions.
-if (!(project.minecraft_version in ["1.21", "1.21.1", "1.21.2", "1.21.3"])) {
+// They need the client test API of Fabric, not available in its versions before 0.119.
+if ((project.fabric_version.split("\\.")[1] as int) >= 119) {
+	// The mod holds packets back: the tests can not wait for each packet to be received
+	def gametestArgs = ["-Dfabric.client.gametest.disableNetworkSynchronizer=true"]
+
 	fabricApi {
 		configureTests {
 			createSourceSet = true
@@ -79,6 +82,10 @@ if (!(project.minecraft_version in ["1.21", "1.21.1", "1.21.2", "1.21.3"])) {
 			enableGameTests = false
 			enableClientGameTests = true
 		}
+	}
+
+	loom.runs.matching { it.name == "clientGameTest" }.configureEach {
+		vmArgs gametestArgs
 	}
 
 	configurations {
@@ -110,6 +117,7 @@ if (!(project.minecraft_version in ["1.21", "1.21.1", "1.21.2", "1.21.3"])) {
 		description = "Runs the in-game tests with the final jar of the mod."
 		mods.from(tasks.named("remapJar"), tasks.named("remapGametestJar"), configurations.productionTestMods)
 		jvmArgs.add("-Dfabric.client.gametest")
+		jvmArgs.addAll(gametestArgs)
 		runDir = layout.buildDirectory.dir("run/productionGameTest")
 		useXVFB = false
 	}
